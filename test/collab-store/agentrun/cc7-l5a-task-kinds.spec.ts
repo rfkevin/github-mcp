@@ -190,9 +190,27 @@ describe('CC-7 L5a — planification des réveils de tâche', () => {
       .first<{ task_kind: string; prompt: string }>())!;
     expect(run.task_kind).toBe('implement');
     expect(run.prompt).toContain('github_open_pr');
+    expect(run.prompt).not.toContain('Session implement précédente');
     expect(run.prompt).toContain('Fait / Reste / Appris');
     expect((await db.prepare('SELECT COUNT(*) AS c FROM agent_runs WHERE cycle_id = ?1 AND participant_id = ?2')
       .bind(q.cycle, q.reviewer).first<{ c: number }>())!.c).toBe(0);
+  });
+
+  it('injects the latest own implement diagnostics reference into a resumed prompt', async () => {
+    const q = await seedTask('resume-context', () => []);
+    const prior = await newRun(q.cycle, q.owner, 'implement', T - 20);
+    const foreign = await newRun(q.cycle, q.reviewer, 'implement', T - 10);
+    await db.prepare("UPDATE agent_runs SET status='failed', stop_reason=?1 WHERE run_id IN (?2,?3)")
+      .bind('model_transient:private-provider-detail', prior, foreign).run();
+    const out = await planAgentRuns(db, { ...PLAN_MODEL, AGENT_RUN_GITHUB_WRITES: 'true',
+      AGENT_RUN_PARTICIPANTS: q.owner }, { now: T });
+    expect(out.created).toBe(1);
+    const row = await db.prepare("SELECT prompt FROM agent_runs WHERE cycle_id=?1 AND status='running'")
+      .bind(q.cycle).first<{ prompt: string }>();
+    expect(row?.prompt).toContain('Session implement précédente : ' + prior);
+    expect(row?.prompt).toContain('model_transient');
+    expect(row?.prompt).not.toContain(foreign);
+    expect(row?.prompt).not.toContain('private-provider-detail');
   });
 
   it('renew_verdict : verdict antérieur à la soumission → le relecteur reprend en type review', async () => {
