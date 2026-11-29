@@ -604,7 +604,9 @@ export async function planAgentRuns(db: D1Database, env: PlanEnv,
           if (pair && taskId) {
             const ownerRow = await db.prepare([
               "SELECT json_extract(payload_json, '$.pr') AS pr FROM events",
-              "WHERE cycle_id=?1 AND type='evidence.add' AND role='owner' AND json_valid(payload_json)",
+              "WHERE cycle_id=?1 AND type='evidence.add' AND json_valid(payload_json)",
+              "AND (role='owner' OR (role='' AND participant_id=",
+              "(SELECT owner_pid FROM tasks WHERE cycle_id=?1 AND task_id=?2)))",
               "AND json_extract(payload_json,'$.task')=?2",
               "AND json_extract(payload_json,'$.state')='SUBMITTED'",
               "AND json_extract(payload_json,'$.head')=?3 AND json_extract(payload_json,'$.base')=?4",
