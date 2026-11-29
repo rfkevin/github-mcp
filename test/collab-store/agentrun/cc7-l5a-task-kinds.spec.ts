@@ -126,6 +126,18 @@ describe('CC-7 L5a — planification des réveils de tâche', () => {
     expect((await db.prepare('SELECT COUNT(*) AS c FROM agent_runs WHERE cycle_id = ?1').bind(q.cycle).first<{ c: number }>())!.c).toBe(2);
   });
 
+  it('resolves an unlabeled owner submission for both verifiers', async () => {
+    const q = await seedTask('unlabeled-owner', pids => [
+      { type: 'evidence.add', participant: pids.owner, role: '', payload: submission },
+      { type: 'evidence.add', participant: pids.reviewer, role: '', payload: { ...submission, pr: 999 } },
+    ]);
+    await planAgentRuns(db, { ...PLAN_MODEL, AGENT_RUN_PARTICIPANTS: q.reviewer + ',' + q.tester }, { now: T });
+    const { results } = await db.prepare('SELECT task_kind, prompt FROM agent_runs WHERE cycle_id=?1')
+      .bind(q.cycle).all<{ task_kind: string; prompt: string }>();
+    expect(results.map(row => row.task_kind).sort()).toEqual(['review', 'test']);
+    for (const row of results) expect(row.prompt).toContain('pr=300, head=' + HEAD + ', base=' + BASE);
+  });
+
   it('run.proof serveur API : REVIEW/TEST reçoivent la PR exacte de la soumission sans evidence.add du modèle', async () => {
     const q = await seedTask('runproof-server', pids => [
       { type: 'run.proof', participant: 'agentrun', role: 'server',
