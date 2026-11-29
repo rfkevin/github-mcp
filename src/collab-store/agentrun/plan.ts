@@ -1,3 +1,4 @@
+import { typedStop } from './chat-continuity';
 import { trialBudget } from './trial-budget';
 /**
  * CC-5 l7 (incrément 7c-2) — création d'exécutions API depuis les décisions du contrôleur.
@@ -630,7 +631,20 @@ export async function planAgentRuns(db: D1Database, env: PlanEnv,
           }
           const trial = await trialBudget(db, cycleId, taskId, participantId);
           const maxCostCents = trial?.limit_cents ?? taskKindCostCents(env, kind);
-          const basePrompt = taskPrompt(kind, cycleId, taskId, decision.subject);
+          let basePrompt = taskPrompt(kind, cycleId, taskId, decision.subject);
+          if (kind === 'implement') {
+            const previous = await db.prepare([
+              "SELECT run_id, stop_reason FROM agent_runs",
+              "WHERE cycle_id=?1 AND task_id=?2 AND participant_id=?3 AND task_kind='implement'",
+              "AND status<>'running' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            ].join(' ')).bind(cycleId, taskId, participantId).first<{ run_id: string; stop_reason: string }>();
+            if (previous) {
+              const { stop_code, stop_class } = typedStop(previous.stop_reason);
+              basePrompt += '\nSession implement précédente : ' + previous.run_id
+                + '\nCause enregistrée : ' + [stop_code, stop_class].filter(Boolean).join('/')
+                + '\nUtilisez cet identifiant avec store_run_diagnostics pour consulter les refus enregistrés.';
+            }
+          }
           const prompt = !pair ? basePrompt : basePrompt + '\n' + (submittedPr === null
             ? 'Numéro de PR inconnu pour le HEAD/BASE de cette soumission : consulter github_pull_request et le diff exact; jamais réutiliser un numéro de PR antérieur.'
             : 'PR exacte de la soumission courante : #' + submittedPr + ' ; store_verdict doit utiliser task='
