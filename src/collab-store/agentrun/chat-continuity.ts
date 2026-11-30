@@ -126,13 +126,15 @@ const STOP_CLASSES = new Set(['no_tool_call', 'tool_not_offered', 'multiple_tool
  * Relecture D12 GPT-6 #285 (B2) : un préfixe syntaxiquement valide mais inconnu (« zq7hush: … ») peut
  * venir d'un texte libre ; il n'est jamais repris, seul « other » l'est.
  */
-export const STOP_CODES: ReadonlySet<string> = new Set(['final', 'halted', 'preempted', 'step_limit', 'token_limit', 'cost_limit',
+export const STOP_CODES: ReadonlySet<string> = new Set(['final', 'halted', 'individual_stop', 'preempted', 'step_limit', 'token_limit', 'cost_limit',
   'deadline', 'step_attempts_exhausted', 'model_transient', 'model_permanent', 'effect_outcome_unknown', 'guided_stop',
   'guided_violation', 'guided_preparation_violation', 'guided_handover_violation', 'incomplete_final']);
 
 /** Code d'arrêt typé (ensemble fermé) et cause connue ; jamais le texte libre de stop_reason. */
 export function typedStop(stopReason: string | null): { stop_code: string; stop_class: string | null } {
   const [code, detail] = (stopReason ?? '').split(':').map(part => part.trim());
+  // The suffix of an individual stop is a free-form operator message.
+  if (code === 'individual_stop') return { stop_code: code, stop_class: null };
   const stopCode = STOP_CODES.has(code ?? '') ? code : 'other';
   return { stop_code: stopCode, stop_class: detail && STOP_CLASSES.has(detail) ? detail : null };
 }

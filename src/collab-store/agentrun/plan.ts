@@ -634,13 +634,14 @@ export async function planAgentRuns(db: D1Database, env: PlanEnv,
           let basePrompt = taskPrompt(kind, cycleId, taskId, decision.subject);
           if (kind === 'implement') {
             const previous = await db.prepare([
-              "SELECT run_id, stop_reason FROM agent_runs",
+              "SELECT run_id, status, stop_reason FROM agent_runs",
               "WHERE cycle_id=?1 AND task_id=?2 AND participant_id=?3 AND task_kind='implement'",
               "AND status<>'running' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            ].join(' ')).bind(cycleId, taskId, participantId).first<{ run_id: string; stop_reason: string }>();
+            ].join(' ')).bind(cycleId, taskId, participantId).first<{ run_id: string; status: string; stop_reason: string }>();
             if (previous) {
               const { stop_code, stop_class } = typedStop(previous.stop_reason);
               basePrompt += '\nSession implement précédente : ' + previous.run_id
+                + '\nStatut enregistré : ' + previous.status
                 + '\nCause enregistrée : ' + [stop_code, stop_class].filter(Boolean).join('/')
                 + '\nUtilisez cet identifiant avec store_run_diagnostics pour consulter les refus enregistrés.';
             }
