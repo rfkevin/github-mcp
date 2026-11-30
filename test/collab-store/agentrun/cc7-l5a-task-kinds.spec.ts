@@ -196,19 +196,22 @@ describe('CC-7 L5a — planification des réveils de tâche', () => {
       .bind(q.cycle, q.reviewer).first<{ c: number }>())!.c).toBe(0);
   });
 
-  it('injects the latest own implement diagnostics reference into a resumed prompt', async () => {
+  it.each([
+    ['failed', 'model_transient'],
+    ['halted', 'individual_stop'],
+  ])('injects the latest own implement diagnostics for %s/%s', async (status, cause) => {
     const q = await seedTask('resume-context', () => []);
     const prior = await newRun(q.cycle, q.owner, 'implement', T - 20);
     const foreign = await newRun(q.cycle, q.reviewer, 'implement', T - 10);
-    await db.prepare("UPDATE agent_runs SET status='failed', stop_reason=?1 WHERE run_id IN (?2,?3)")
-      .bind('model_transient:private-provider-detail', prior, foreign).run();
+    await db.prepare("UPDATE agent_runs SET status=?1, stop_reason=?2 WHERE run_id IN (?3,?4)")
+      .bind(status, cause + ':private-provider-detail', prior, foreign).run();
     const out = await planAgentRuns(db, { ...PLAN_MODEL, AGENT_RUN_GITHUB_WRITES: 'true',
       AGENT_RUN_PARTICIPANTS: q.owner }, { now: T });
     expect(out.created).toBe(1);
     const row = await db.prepare("SELECT prompt FROM agent_runs WHERE cycle_id=?1 AND status='running'")
       .bind(q.cycle).first<{ prompt: string }>();
     expect(row?.prompt).toContain('Session implement précédente : ' + prior);
-    expect(row?.prompt).toContain('model_transient');
+    expect(row?.prompt).toContain('Statut enregistré : ' + status + '\nCause enregistrée : ' + cause + '\n');
     expect(row?.prompt).not.toContain(foreign);
     expect(row?.prompt).not.toContain('private-provider-detail');
   });

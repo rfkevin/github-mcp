@@ -371,13 +371,15 @@ describe('Lot B R5 — résumé expurgé et modèle servi', () => {
     expect(typedStop('guided_stop:precheck_failed')).toEqual({ stop_code: 'guided_stop', stop_class: 'precheck_failed' });
     expect(typedStop('model_permanent: clé zq7 refusée')).toEqual({ stop_code: 'model_permanent', stop_class: null });
     expect(typedStop('Erreur libre ' + 'x'.repeat(10))).toEqual({ stop_code: 'other', stop_class: null });
+    expect(typedStop('individual_stop:motif libre')).toEqual({ stop_code: 'individual_stop', stop_class: null });
+    expect(typedStop('individual_stop:precheck_failed')).toEqual({ stop_code: 'individual_stop', stop_class: null });
     expect(typedStop(null)).toEqual({ stop_code: 'other', stop_class: null });
     // Relecture GPT-6 (B2) : préfixe syntaxiquement valide mais inconnu → other (jamais repris).
     expect(typedStop('zq7hush: erreur')).toEqual({ stop_code: 'other', stop_class: null });
     expect(typedStop('zq7hush:precheck_failed')).toEqual({ stop_code: 'other', stop_class: 'precheck_failed' });
     for (const code of STOP_CODES) expect(typedStop(code + ': détail libre zq7').stop_code).toBe(code);
     expect([...STOP_CODES].sort()).toEqual(['cost_limit', 'deadline', 'effect_outcome_unknown', 'final', 'guided_handover_violation',
-      'guided_preparation_violation', 'guided_stop', 'guided_violation', 'halted', 'incomplete_final',
+      'guided_preparation_violation', 'guided_stop', 'guided_violation', 'halted', 'incomplete_final', 'individual_stop',
       'model_permanent', 'model_transient', 'preempted', 'step_attempts_exhausted', 'step_limit', 'token_limit']);
   });
 
