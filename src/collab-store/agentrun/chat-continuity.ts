@@ -186,12 +186,12 @@ export async function redactedRunSummary(db: D1Database, runId: string) {
     'SELECT n, idx, tool, status, result FROM agent_run_effects WHERE run_id = ?1 ORDER BY n, idx');
   const polls = await all<{ n: number; idx: number; k: number; status: string; result: string }>(
     'SELECT n, idx, k, status, result FROM agent_run_ci_polls WHERE run_id = ?1 ORDER BY n, idx, k');
-  const calls = await all<{ n: number; k: number; chosen_ref: string; ref: string; ok: number; failure: string; latency_ms: number;
+  const calls = await all<{ n: number; k: number; chosen_ref: string; ref: string; ok: number; failure: string; latency_ms: number; at: number;
     input_tokens: number | null; output_tokens: number | null; estimated_input_tokens: number | null;
     price_basis: PriceBasis | null; accounted_cost_cents: number | null;
     input_rate_cents_per_m: number | null; output_rate_cents_per_m: number | null;
     rate_as_of: string | null; rate_source: string | null }>(
-    'SELECT c.n, c.k, c.chosen_ref, c.ref, c.ok, c.failure, c.latency_ms, u.input_tokens, u.output_tokens, u.estimated_input_tokens,'
+    'SELECT c.n, c.k, c.chosen_ref, c.ref, c.ok, c.failure, c.latency_ms, c.at, u.input_tokens, u.output_tokens, u.estimated_input_tokens,'
     + ' u.price_basis, u.accounted_cost_cents, u.input_rate_cents_per_m, u.output_rate_cents_per_m, u.rate_as_of, u.rate_source'
     + ' FROM agent_run_model_calls c LEFT JOIN agent_run_call_usage u'
     + ' ON u.run_id = c.run_id AND u.n = c.n AND u.k = c.k'
@@ -224,15 +224,33 @@ export async function redactedRunSummary(db: D1Database, runId: string) {
       failure_code: e.status === 'failed' ? typedToolFailure(e.result) : null })),
     ci_polls: polls.map(p => ({ n: p.n, idx: p.idx, k: p.k, status: p.status, receipt: redactedReceipt(p.result) })),
     model_choices: choices.map(c => ({ n: c.n, ref: c.ref, chosen_by: c.chosen_by, effort: c.effort })),
-    model_calls: calls.map(c => ({ n: c.n, k: c.k, chosen_ref: c.chosen_ref, served_ref: c.ref, ok: c.ok === 1,
-      fallback: c.ref !== c.chosen_ref, failure: c.failure === 'transient' || c.failure === 'permanent' ? c.failure : '', latency_ms: c.latency_ms,
-      input_tokens: c.input_tokens, output_tokens: c.output_tokens, estimated_input_tokens: c.estimated_input_tokens,
-       price_basis: c.price_basis ?? 'unknown', accounted_cost_cents: c.accounted_cost_cents,
-       input_rate_cents_per_m: c.input_rate_cents_per_m, output_rate_cents_per_m: c.output_rate_cents_per_m,
-       rate_as_of: c.rate_as_of, rate_source: c.rate_source,
-       // Nominal rate estimate, not a bill (paid calls may be rounded/reserved).
-       nominal_input_usd: nominalUsd(c.input_tokens, c.input_rate_cents_per_m),
-       nominal_output_usd: nominalUsd(c.output_tokens, c.output_rate_cents_per_m) })),
+    model_calls: calls.map((c, i) => {
+      const fallback = c.ref !== c.chosen_ref;
+      const previous = calls[i - 1];
+      // The chain records one timestamp for its attempts. Never borrow a failure
+      // from another step, chain, or missing attempt. An untraced reason stays unknown.
+      const precedingFailure = previous && previous.n === c.n && previous.k + 1 === c.k
+        && previous.at === c.at && previous.chosen_ref === c.chosen_ref
+        && previous.ref !== c.ref && previous.ok === 0
+        && (previous.failure === 'transient' || previous.failure === 'permanent')
+        ? previous.failure : 'unknown';
+      return {
+        n: c.n, k: c.k, chosen_ref: c.chosen_ref, served_ref: c.ref, ok: c.ok === 1,
+        fallback, failure: c.failure === 'transient' || c.failure === 'permanent' ? c.failure : '', latency_ms: c.latency_ms,
+        model_requested: c.chosen_ref,
+        model_attempted: c.ref,
+        model_served: c.ok === 1 ? c.ref : null,
+        // Classification of the preceding recorded failure, not raw provider text.
+        fallback_reason: fallback ? precedingFailure : null,
+        input_tokens: c.input_tokens, output_tokens: c.output_tokens, estimated_input_tokens: c.estimated_input_tokens,
+        price_basis: c.price_basis ?? 'unknown', accounted_cost_cents: c.accounted_cost_cents,
+        input_rate_cents_per_m: c.input_rate_cents_per_m, output_rate_cents_per_m: c.output_rate_cents_per_m,
+        rate_as_of: c.rate_as_of, rate_source: c.rate_source,
+        // Nominal rate estimate, not a bill (paid calls may be rounded/reserved).
+        nominal_input_usd: nominalUsd(c.input_tokens, c.input_rate_cents_per_m),
+        nominal_output_usd: nominalUsd(c.output_tokens, c.output_rate_cents_per_m),
+      };
+    }),
     // Raisons de preuve : codes posés par run-proof.ts (identifiants), jamais de texte externe.
     proof: proof ? { status: proof.status, reason: /^[a-z_:]{1,80}$/.test(proof.reason) ? proof.reason : 'other', attempts: proof.attempts,
       event_seq: proof.event_seq } : null,
